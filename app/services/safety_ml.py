@@ -1,16 +1,17 @@
 # ==========================================
 # GuardianMap - ML Safety Prediction
+# Optimized complete replacement
 # ==========================================
 
 from datetime import datetime
 from pathlib import Path
-from math import radians, sin, cos, sqrt, atan2
+from threading import Lock
 
 import joblib
 
 
 # ------------------------------------------
-# Load trained ML model
+# Model configuration and cached loading
 # ------------------------------------------
 
 MODEL_PATH = (
@@ -20,49 +21,53 @@ MODEL_PATH = (
 )
 
 _model_data = None
+_model_load_lock = Lock()
 
 
 def load_model():
     """
-    Load the trained GuardianMap Random Forest model.
-    """
+    Load the trained GuardianMap model once per Python process.
 
+    The lock prevents two simultaneous first requests from loading
+    the same model more than once.
+    """
     global _model_data
 
     if _model_data is None:
+        with _model_load_lock:
+            # Check again after acquiring the lock.
+            if _model_data is None:
+                if not MODEL_PATH.is_file():
+                    raise FileNotFoundError(
+                        f"Safety ML model not found: {MODEL_PATH}"
+                    )
 
-        if not MODEL_PATH.exists():
-            raise FileNotFoundError(
-                f"Safety ML model not found: {MODEL_PATH}"
-            )
+                loaded_data = joblib.load(MODEL_PATH)
 
-        _model_data = joblib.load(MODEL_PATH)
+                if not isinstance(loaded_data, dict):
+                    raise TypeError(
+                        "The safety model file must contain a dictionary "
+                        "with 'model' and 'feature_names'."
+                    )
+
+                if "model" not in loaded_data:
+                    raise KeyError(
+                        "The safety model file does not contain a 'model' entry."
+                    )
+
+                if "feature_names" not in loaded_data:
+                    raise KeyError(
+                        "The safety model file does not contain 'feature_names'."
+                    )
+
+                if not loaded_data["feature_names"]:
+                    raise ValueError(
+                        "The safety model feature_names list is empty."
+                    )
+
+                _model_data = loaded_data
 
     return _model_data
-
-
-# ------------------------------------------
-# Utility: distance between coordinates
-# ------------------------------------------
-
-def distance_km(lat1, lon1, lat2, lon2):
-
-    earth_radius = 6371.0
-
-    dlat = radians(lat2 - lat1)
-    dlon = radians(lon2 - lon1)
-
-    a = (
-        sin(dlat / 2) ** 2
-        + cos(radians(lat1))
-        * cos(radians(lat2))
-        * sin(dlon / 2) ** 2
-    )
-
-    return earth_radius * 2 * atan2(
-        sqrt(a),
-        sqrt(1 - a)
-    )
 
 
 # ------------------------------------------
@@ -75,62 +80,29 @@ def extract_features(
     current_hour=None,
     safe_place_count=0
 ):
+    """
+    Build the exact feature names expected by the trained model.
 
+    Keep these feature names and meanings aligned with the training
+    dataset. Do not add or rename features without retraining the model.
+    """
     if reports is None:
         reports = []
 
-    # --------------------------------------
-    # Route distance
-    # --------------------------------------
-
-    distance = float(
-        route.get("distance_km", 0)
-    )
-
-    # --------------------------------------
-    # Safety reports
-    # --------------------------------------
+    distance = float(route.get("distance_km", 0) or 0)
 
     report_count = len(reports)
 
-    verified_reports = sum(
-        1
-        for report in reports
-        if getattr(report, "verified", False)
-    )
-
-    # --------------------------------------
-    # Average severity
-    # --------------------------------------
-
-    if report_count > 0:
-
-        total_severity = sum(
-            int(
-                getattr(
-                    report,
-                    "severity",
-                    3
-                ) or 3
-            )
-            for report in reports
-        )
-
-        average_severity = (
-            total_severity / report_count
-        )
-
-    else:
-
-        average_severity = 0
-
-    # --------------------------------------
-    # Report distance from route
-    # --------------------------------------
-
+    verified_reports = 0
+    total_severity = 0
     report_distances = []
 
     for report in reports:
+        if getattr(report, "verified", False):
+            verified_reports += 1
+
+        severity = getattr(report, "severity", 3)
+        total_severity += int(severity or 3)
 
         distance_from_route = getattr(
             report,
@@ -139,84 +111,51 @@ def extract_features(
         )
 
         if distance_from_route is not None:
+            try:
+                report_distances.append(float(distance_from_route))
+            except (TypeError, ValueError):
+                # Ignore malformed optional distance values.
+                pass
 
-            report_distances.append(
-                float(distance_from_route)
-            )
+    average_severity = (
+        total_severity / report_count
+        if report_count
+        else 0
+    )
 
     if report_distances:
-
-        nearest_report_distance = min(
-            report_distances
-        )
-
+        nearest_report_distance = min(report_distances)
         average_report_distance = (
-            sum(report_distances)
-            / len(report_distances)
+            sum(report_distances) / len(report_distances)
         )
-
     else:
-
+        # Preserve the original training feature convention.
         nearest_report_distance = 0
         average_report_distance = 0
-
-    # --------------------------------------
-    # Time of day
-    # --------------------------------------
 
     if current_hour is None:
         current_hour = datetime.now().hour
 
-    late_night = (
-        current_hour >= 22
-        or current_hour < 5
-    )
+    current_hour = int(current_hour)
 
-    evening = (
-        current_hour >= 19
-        and current_hour < 22
-    )
-
-    # --------------------------------------
-    # Return EXACT training features
-    # --------------------------------------
+    late_night = current_hour >= 22 or current_hour < 5
+    evening = 19 <= current_hour < 22
 
     return {
-        "distance_km": round(
-            distance,
-            2
-        ),
-
+        "distance_km": round(distance, 2),
         "report_count": report_count,
-
         "verified_reports": verified_reports,
-
-        "average_severity": round(
-            average_severity,
-            2
-        ),
-
+        "average_severity": round(average_severity, 2),
         "nearest_report_distance_km": round(
-            nearest_report_distance,
-            3
+            nearest_report_distance, 3
         ),
-
         "average_report_distance_km": round(
-            average_report_distance,
-            3
+            average_report_distance, 3
         ),
-
-        "safe_place_count": safe_place_count,
-
+        "safe_place_count": int(safe_place_count or 0),
         "current_hour": current_hour,
-
-        "late_night": int(
-            late_night
-        ),
-
-        "evening": int(
-            evening
-        )
+        "late_night": int(late_night),
+        "evening": int(evening)
     }
 
 
@@ -225,47 +164,31 @@ def extract_features(
 # ------------------------------------------
 
 def risk_from_prediction(prediction):
-
     mapping = {
         0: "Low",
         1: "Moderate",
         2: "High"
     }
 
-    return mapping.get(
-        int(prediction),
-        "Moderate"
-    )
+    try:
+        return mapping.get(int(prediction), "Moderate")
+    except (TypeError, ValueError):
+        return "Moderate"
 
 
 # ------------------------------------------
-# Convert risk to safety score
+# Convert probabilities to safety score
 # ------------------------------------------
 
-def score_from_risk(
-    risk_level,
-    probabilities=None
-):
-
-    # If probability information is available,
-    # use it to create a smoother score.
-
+def score_from_risk(risk_level, probabilities=None):
+    """
+    Calculate a 0-100 advisory score from the model's class
+    probabilities. These values are model estimates, not guarantees.
+    """
     if probabilities is not None:
-
-        low_probability = probabilities.get(
-            "Low",
-            0
-        )
-
-        moderate_probability = probabilities.get(
-            "Moderate",
-            0
-        )
-
-        high_probability = probabilities.get(
-            "High",
-            0
-        )
+        low_probability = probabilities.get("Low", 0.0)
+        moderate_probability = probabilities.get("Moderate", 0.0)
+        high_probability = probabilities.get("High", 0.0)
 
         score = (
             low_probability * 90
@@ -273,15 +196,7 @@ def score_from_risk(
             + high_probability * 25
         )
 
-        return max(
-            0,
-            min(
-                100,
-                round(score)
-            )
-        )
-
-    # Fallback score
+        return max(0, min(100, round(score)))
 
     if risk_level == "Low":
         return 85
@@ -297,146 +212,102 @@ def score_from_risk(
 # ------------------------------------------
 
 def predict_safety(features):
+    """
+    Run one model inference per route.
 
-    # Load trained Random Forest
+    RandomForestClassifier.predict() and predict_proba() can each
+    traverse the forest. When predict_proba() is available, its highest
+    probability class is also the predicted class, so one call is enough.
+    """
     model_data = load_model()
-
     model = model_data["model"]
+    feature_names = model_data["feature_names"]
 
-    feature_names = model_data[
-        "feature_names"
-    ]
-
-    # --------------------------------------
-    # Make sure feature order is identical
-    # to training
-    # --------------------------------------
-
-    feature_vector = [
-        features[name]
-        for name in feature_names
-    ]
-
-    # --------------------------------------
-    # Random Forest prediction
-    # --------------------------------------
-
-    prediction = model.predict(
-        [feature_vector]
-    )[0]
-
-    risk_level = risk_from_prediction(
-        prediction
-    )
-
-    # --------------------------------------
-    # Prediction probabilities
-    # --------------------------------------
+    try:
+        feature_vector = [
+            features[name]
+            for name in feature_names
+        ]
+    except KeyError as exc:
+        raise KeyError(
+            f"Missing feature required by the trained safety model: {exc}"
+        ) from exc
 
     probabilities = None
 
-    if hasattr(
-        model,
-        "predict_proba"
-    ):
+    if hasattr(model, "predict_proba"):
+        probability_values = model.predict_proba(
+            [feature_vector]
+        )[0]
 
-        probability_values = (
-            model.predict_proba(
-                [feature_vector]
-            )[0]
-        )
+        classes = getattr(model, "classes_", None)
 
-        probabilities = {}
-
-        for class_value, probability in zip(
-            model.classes_,
-            probability_values
-        ):
-
-            class_risk = risk_from_prediction(
-                class_value
+        if classes is None:
+            # Unusual estimator: retain compatibility with predict().
+            prediction = model.predict([feature_vector])[0]
+        else:
+            # Match the class with the highest predicted probability.
+            best_index = max(
+                range(len(probability_values)),
+                key=lambda index: probability_values[index]
             )
+            prediction = classes[best_index]
 
-            probabilities[
-                class_risk
-            ] = float(probability)
+            probabilities = {}
+            for class_value, probability in zip(
+                classes, probability_values
+            ):
+                class_risk = risk_from_prediction(class_value)
+                probabilities[class_risk] = float(probability)
+    else:
+        prediction = model.predict([feature_vector])[0]
 
-    # --------------------------------------
-    # Safety score
-    # --------------------------------------
+    risk_level = risk_from_prediction(prediction)
 
     safety_score = score_from_risk(
         risk_level,
         probabilities
     )
 
-    # --------------------------------------
-    # Explanation
-    # --------------------------------------
-
     reasons = []
 
     if features["report_count"] > 0:
-
         reasons.append(
-            f"{features['report_count']} "
-            "safety report(s) were considered"
+            f'{features["report_count"]} safety report(s) were considered'
         )
 
     if features["verified_reports"] > 0:
-
         reasons.append(
-            f"{features['verified_reports']} "
-            "report(s) are marked as verified"
+            f'{features["verified_reports"]} report(s) are marked as verified'
         )
 
     if features["average_severity"] >= 4:
-
         reasons.append(
-            "reported incidents have relatively "
-            "high severity"
+            "reported incidents have relatively high severity"
         )
 
-    if features[
-        "nearest_report_distance_km"
-    ] > 0:
-
+    if features["nearest_report_distance_km"] > 0:
         reasons.append(
-            "safety reports were detected near "
-            "the route"
+            "safety reports were detected near the route"
         )
 
     if features["late_night"]:
-
-        reasons.append(
-            "late-night travel is being considered"
-        )
-
+        reasons.append("late-night travel is being considered")
     elif features["evening"]:
-
-        reasons.append(
-            "evening travel is being considered"
-        )
+        reasons.append("evening travel is being considered")
 
     if features["safe_place_count"] > 0:
-
         reasons.append(
-            f"{features['safe_place_count']} "
-            "nearby safe place(s) were considered"
+            f'{features["safe_place_count"]} nearby safe place(s) were considered'
         )
 
     if not reasons:
-
-        reasons.append(
-            "no significant risk indicators "
-            "were available"
-        )
+        reasons.append("no significant risk indicators were available")
 
     explanation = (
         "GuardianMap ML safety assessment. "
-        "This is an advisory estimate and is "
-        "not a guarantee of personal safety. "
-        + " ".join(reasons)
+        "This is an advisory estimate and is not a guarantee of personal safety. "
+        + ". ".join(reasons)
         + "."
     )
 
@@ -460,7 +331,6 @@ def assess_route_safety(
     current_hour=None,
     safe_place_count=0
 ):
-
     features = extract_features(
         route=route,
         reports=reports,
@@ -468,8 +338,4 @@ def assess_route_safety(
         safe_place_count=safe_place_count
     )
 
-    prediction = predict_safety(
-        features
-    )
-
-    return prediction
+    return predict_safety(features)

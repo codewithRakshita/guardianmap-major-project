@@ -75,430 +75,36 @@ function toggleRoutePanel(){
     }, 300);
 }
 function initMap() {
+    // Start with a neutral India-wide view. Do not display invented landmarks.
+    map = L.map("map", {
+        preferCanvas: true,
+        zoomControl: true
+    }).setView([20.5937, 78.9629], 5);
 
-    map = L.map("map").setView(
-        [15.8497, 74.4977],
-        13
-    );
-
-    L.tileLayer(
-        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-        {
-            maxZoom: 19,
-            attribution: "© OpenStreetMap contributors"
-        }
-    ).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap contributors"
+    }).addTo(map);
 
     reportLayer = L.layerGroup().addTo(map);
-    
-    // ==========================================
-    // DYUTA DEMO SAFETY LANDMARKS
-    // Sample data for prototype demonstration
-    // ==========================================
 
-    const policeCheckpoints = [
-        {
-            lat: 15.8497,
-            lng: 74.4977,
-            name: "Demo Police Checkpoint 1",
-            type: "Police checkpoint"
-        },
-        {
-            lat: 15.8560,
-            lng: 74.5020,
-            name: "Demo Police Checkpoint 2",
-            type: "Police checkpoint"
-        },
-        {
-            lat: 15.8425,
-            lng: 74.4905,
-            name: "Demo Police Checkpoint 3",
-            type: "Police checkpoint"
-        },
-        {
-            lat: 15.8530,
-            lng: 74.4915,
-            name: "Demo Police Checkpoint 4",
-            type: "Police checkpoint"
-        }
-    ];
+    // Empty compatibility layers. Real locations will be added only
+    // after they are retrieved from actual map data.
+    const policeLayer = L.layerGroup();
+    const safeHavenLayer = L.layerGroup();
 
-    const safeHavens = [
-        {
-            lat: 15.8497,
-            lng: 74.4977,
-            name: "Demo Public Safety Point",
-            type: "Public safety point",
-            open: "Sample availability"
-        },
-        {
-            lat: 15.8560,
-            lng: 74.5020,
-            name: "Demo Pharmacy",
-            type: "Pharmacy",
-            open: "Sample availability"
-        },
-        {
-            lat: 15.8425,
-            lng: 74.4905,
-            name: "Demo Public Help Point",
-            type: "Public help point",
-            open: "Sample availability"
-        }
-    ];
-
-    // Layers for the new map features
-    const policeLayer = L.layerGroup().addTo(map);
-    const safeHavenLayer = L.layerGroup().addTo(map);
-
-    // Remember the layers and demo locations for other functions
-    window.dyutaPoliceCheckpoints = policeCheckpoints;
-    window.dyutaSafeHavens = safeHavens;
     window.dyutaPoliceLayer = policeLayer;
     window.dyutaSafeHavenLayer = safeHavenLayer;
+    window.dyutaPoliceCheckpoints = [];
+    window.dyutaSafeHavens = [];
 
-    // ==========================================
-    // POLICE CHECKPOINT MARKERS
-    // ==========================================
-
-    policeCheckpoints.forEach(point => {
-        L.marker([point.lat, point.lng], {
-            icon: L.divIcon({
-                className: "dyuta-police-marker",
-                html: "<div style='font-size:27px;background:white;border-radius:50%;padding:5px;border:2px solid #2563eb'>👮</div>",
-                iconSize: [42, 42],
-                iconAnchor: [21, 21]
-            })
-        })
-        .bindPopup(`
-            <b>🛡️ ${point.name}</b><br><br>
-            Type: ${point.type}<br>
-            <b>Prototype status:</b> Sample checkpoint<br><br>
-            <small>Not verified as an active police patrol.
-            No real response time is available.</small>
-        `)
-        .addTo(policeLayer);
+    map.on("click", event => {
+        selectDestination(
+            event.latlng.lat,
+            event.latlng.lng,
+            `${event.latlng.lat.toFixed(5)}, ${event.latlng.lng.toFixed(5)}`
+        );
     });
-
-    // ==========================================
-    // SAFE HAVEN RADAR
-    // ==========================================
-
-    safeHavens.forEach(place => {
-        L.circle([place.lat, place.lng], {
-            radius: 200,
-            color: "#0284c7",
-            weight: 2,
-            fillColor: "#38bdf8",
-            fillOpacity: 0.15
-        }).addTo(safeHavenLayer);
-
-        L.marker([place.lat, place.lng], {
-            icon: L.divIcon({
-                className: "dyuta-haven-marker",
-                html: "<div style='font-size:24px;background:white;border-radius:50%;padding:5px;border:2px solid #0284c7'>🛟</div>",
-                iconSize: [40, 40],
-                iconAnchor: [20, 20]
-            })
-        })
-        .bindPopup(`
-            <b>🛟 ${place.name}</b><br><br>
-            Type: ${place.type}<br>
-            Status: ${place.open}<br><br>
-            <small>Demo landmark. Verify actual services and
-            opening hours before relying on this location.</small>
-        `)
-        .addTo(safeHavenLayer);
-    });
-
-    // ==========================================
-    // DYUTA SAFETY CONTROL PANEL
-    // ==========================================
-
-    
-const safetyControl = L.control({ position: "topright" });
-
-safetyControl.onAdd = function () {
-    const div = L.DomUtil.create("div", "dyuta-radar-control");
-
-    div.style.cssText =
-        "width:255px;max-width:calc(100vw - 90px);" +
-        "background:white;border:1px solid #f3c6dc;" +
-        "border-radius:14px;overflow:hidden;" +
-        "box-shadow:0 4px 14px #0002;font-size:13px;";
-
-    div.innerHTML = `
-        <button id="dyutaRadarToggle" type="button"
-            aria-expanded="false"
-            style="width:100%;display:flex;justify-content:space-between;
-            align-items:center;padding:13px;border:0;background:white;
-            color:#352044;font-weight:700;font-size:14px;cursor:pointer;">
-            <span>🛡️ DYUTA Safety Radar</span>
-            <span id="dyutaRadarArrow" style="color:#c21870;font-size:20px">⌄</span>
-        </button>
-
-        <div id="dyutaRadarBody" style="display:none;padding:10px;
-            max-height:55vh;overflow-y:auto;line-height:1.7;">
-
-            <label style="display:block">
-                <input id="policePriorityToggle" type="checkbox">
-                Prioritize Police Presence
-            </label>
-
-            <label style="display:block;margin-top:6px">
-                <input id="policeLayerToggle" type="checkbox" checked>
-                Show Police Checkpoints
-            </label>
-
-            <label style="display:block">
-                <input id="havenLayerToggle" type="checkbox" checked>
-                Show Safe Haven Radar
-            </label>
-
-            <hr style="margin:8px 0">
-
-            <label for="dyutaDemoTime"><b>Demo time</b></label>
-            <select id="dyutaDemoTime" style="width:100%;padding:7px">
-                <option value="18">6:00 PM — Busy market</option>
-                <option value="23.5">11:30 PM — Late night</option>
-            </select>
-
-            <div id="dyutaThreatCard" style="margin-top:8px;padding:9px;
-                border-radius:8px;background:#fef3c7;color:#92400e">
-                Choose a demo time to view the safety context.
-            </div>
-
-            <div id="dyutaNearestHaven" style="margin-top:8px;padding:9px;
-                border-radius:8px;background:#e0f2fe;color:#075985">
-                📍 Nearest sample Safe Haven will appear here.
-            </div>
-
-            <button id="dyutaRefreshRadar" type="button"
-                style="margin-top:8px;width:100%;padding:9px;border:0;
-                border-radius:7px;background:#0369a1;color:white;cursor:pointer">
-                Refresh Safety Radar
-            </button>
-            <button id="dyutaRefreshRadar" type="button"
-    style="margin-top:8px;width:100%;padding:9px;border:0;
-    border-radius:7px;background:#0369a1;color:white;cursor:pointer">
-    Refresh Safety Radar
-</button>
-
-<button id="dyutaEnableNotifications" type="button"
-    style="margin-top:8px;width:100%;padding:9px;border:0;
-    border-radius:7px;background:#7c3aed;color:white;cursor:pointer">
-    Enable Browser Notifications
-</button>
-
-
-            <small style="display:block;margin-top:7px;color:#64748b">
-                Demo data only — not live police or crowd information.
-            </small>
-        </div>
-    `;
-
-    L.DomEvent.disableClickPropagation(div);
-    L.DomEvent.disableScrollPropagation(div);
-
-    return div;
-};
-
-safetyControl.addTo(map);
-
-
-    // Connect the controls after the panel has been added
-    setTimeout(() => {
-        const policeToggle = $("policePriorityToggle");
-        const policeVisibility = $("policeLayerToggle");
-        const havenVisibility = $("havenLayerToggle");
-        const timeSelect = $("dyutaDemoTime");
-        const refreshButton = $("dyutaRefreshRadar");
-        const notificationButton = $("dyutaEnableNotifications");
-        
-const radarToggle = $("dyutaRadarToggle");
-const radarBody = $("dyutaRadarBody");
-const radarArrow = $("dyutaRadarArrow");
-
-if (radarToggle && radarBody && radarArrow) {
-    radarToggle.addEventListener("click", function () {
-        const opening = radarBody.style.display === "none";
-
-        radarBody.style.display = opening ? "block" : "none";
-        radarArrow.textContent = opening ? "⌃" : "⌄";
-        radarToggle.setAttribute("aria-expanded", String(opening));
-
-        setTimeout(() => {
-            if (map) map.invalidateSize();
-        }, 200);
-    });
-}
-
-
-        if (policeVisibility) {
-            policeVisibility.addEventListener("change", e => {
-                if (e.target.checked) {
-                    map.addLayer(policeLayer);
-                } else {
-                    map.removeLayer(policeLayer);
-                }
-            });
-        }
-
-        if (havenVisibility) {
-            havenVisibility.addEventListener("change", e => {
-                if (e.target.checked) {
-                    map.addLayer(safeHavenLayer);
-                } else {
-                    map.removeLayer(safeHavenLayer);
-                }
-            });
-        }
-
-        if (policeToggle) {
-            policeToggle.addEventListener("change", e => {
-                window.dyutaPolicePriority = e.target.checked;
-
-                if (e.target.checked) {
-                    toast("Police-priority demo enabled. Recalculate your route.");
-                } else {
-                    toast("Police-priority demo disabled.");
-                }
-            });
-        }
-
-        if (timeSelect) {
-            timeSelect.addEventListener("change", updateDyutaThreatCard);
-            timeSelect.addEventListener("change", () => {
-    if (currentRoute) loadRouteSafetyPlaces();
-});
-            updateDyutaThreatCard();
-        }
-
-        if (refreshButton) {
-            refreshButton.addEventListener("click", updateDyutaSafetyRadar);
-        }
-        if (notificationButton) {
-    notificationButton.addEventListener(
-        "click",
-        enableDyutaNotifications
-    );
-}
-
-        updateDyutaSafetyRadar();
-    }, 0);
-
-
-
-   // ==========================================
-// 📹 CCTV COVERAGE LAYER
-// ==========================================
-
-const cctvLayer = L.layerGroup().addTo(map);
-
-const cctvLocations = [
-
-    {
-        lat: 15.8497,
-        lng: 74.4977,
-        name: "Registered CCTV Point 1",
-        status: "Known CCTV coverage"
-    },
-
-    {
-        lat: 15.8560,
-        lng: 74.5020,
-        name: "Registered CCTV Point 2",
-        status: "Known CCTV coverage"
-    },
-
-    {
-        lat: 15.8425,
-        lng: 74.4905,
-        name: "Registered CCTV Point 3",
-        status: "Known CCTV coverage"
-    }
-
-];
-
-cctvLocations.forEach(camera => {
-
-    // 📹 CCTV marker
-    L.marker(
-        [camera.lat, camera.lng]
-    )
-    .bindPopup(`
-        <div style="min-width:210px;">
-            <b style="font-size:15px;">
-                📹 CCTV Coverage
-            </b>
-
-            <br><br>
-
-            <b>Location:</b><br>
-            ${camera.name}
-
-            <br><br>
-
-            <b>Status:</b>
-            <span style="color:#16a34a;font-weight:bold;">
-                🟢 ${camera.status}
-            </span>
-
-            <br><br>
-
-            <small>
-                Registered/known CCTV information.
-                This is not a live camera feed.
-            </small>
-        </div>
-    `)
-    .addTo(cctvLayer);
-
-
-    // 🟢 Indicative CCTV coverage area
-    L.circle(
-        [camera.lat, camera.lng],
-        {
-            radius: 350,
-            color: "#16a34a",
-            weight: 2,
-            fillColor: "#22c55e",
-            fillOpacity: 0.16
-        }
-    )
-    .bindPopup(`
-        <b>🟢 Indicative CCTV Coverage Area</b>
-        <br><br>
-        ${camera.name}
-        <br><br>
-        <small>
-            This area represents an indicative coverage zone
-            around a registered/known CCTV location.
-            It is not a live camera signal.
-        </small>
-    `)
-    .addTo(cctvLayer);
-
-});
-
-
-    // ==========================================
-    // 🗺️ MAP CLICK
-    // ==========================================
-
-    map.on(
-        "click",
-        e => {
-
-            selectDestination(
-                e.latlng.lat,
-                e.latlng.lng,
-                `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`
-            );
-
-        }
-    );
-
 }
 async function useLocation(){
  if(!navigator.geolocation){toast("This browser does not support location.");return}
@@ -536,376 +142,270 @@ async function goQuick(label){
  if(!p)return toast(`No ${label} saved. Search it first, then save it.`);
  selectDestination(p.latitude,p.longitude,p.address||p.label);
 }
-async function calculateRoute(priority="balanced"){
-if(!currentPos){
 
-    currentPos = {
-        lat: 15.8497,
-        lng: 74.4977
-    };
-
-}
- if(!currentDest)return toast("Search, tap the map, or select a saved place.");
- $("routeCards").innerHTML="Calculating real route...";
- try{
-  const r=await api("/api/navigation/route",{method:"POST",body:JSON.stringify({origin_lat:currentPos.lat,origin_lng:currentPos.lng,destination_lat:currentDest.lat,destination_lng:currentDest.lng,mode:currentMode})});
-  currentRoute=r;
-  if(routeLine)map.removeLayer(routeLine);
-  routeLine=L.polyline(r.points,{weight:7,opacity:.9,color:priority==="safest"?"#159567":"#4255c8"}).addTo(map);
-  map.fitBounds(routeLine.getBounds(),{padding:[45,45]});
-  await loadRouteSafetyPlaces();
-  
-  const alternatives=[
-    ["Fastest",Math.max(35,r.safety_score-8),Math.max(1,Math.round(r.duration_min*.88))],
-    ["Balanced",r.safety_score,r.duration_min],
-    ["Safest",Math.min(98,r.safety_score+6),Math.round(r.duration_min*1.12)]
-  ];
-    const mlProb = r.ml_probabilities || {};
-
-  const mlPrediction =
-    r.ml_prediction === 0 ? "Low" :
-    r.ml_prediction === 1 ? "Moderate" :
-    r.ml_prediction === 2 ? "High" :
-    r.risk_level || "Unknown";
-
-  $("routeCards").innerHTML =
-    alternatives.map(x =>
-      `<div class="routeCard">
-        <strong>${x[0]} Route</strong><br>
-        ${r.distance_km} km • ${x[2]} min • Safety <b>${x[1]}/100</b>
-      </div>`
-    ).join("") +
-
-    `<div class="metric">
-      <strong>🛡️ GuardianMap Safety Assessment</strong><br><br>
-
-      <strong>Safety Score:</strong> ${r.safety_score}/100<br>
-      <strong>Risk Level:</strong> ${r.risk_level}<br>
-      <strong>ML Prediction:</strong> ${mlPrediction}<br><br>
-
-      <strong>ML Risk Probabilities</strong><br>
-      Low: ${((mlProb.Low || 0) * 100).toFixed(1)}%<br>
-      Moderate: ${((mlProb.Moderate || 0) * 100).toFixed(1)}%<br>
-      High: ${((mlProb.High || 0) * 100).toFixed(1)}%<br><br>
-
-      <strong>Nearby Safety Reports:</strong> ${r.nearby_report_count ?? 0}<br>
-      <strong>Nearest Report:</strong> ${
-        r.safety_features?.nearest_report_distance_km != null
-          ? (r.safety_features.nearest_report_distance_km * 1000).toFixed(0) + " m"
-          : "N/A"
-      }<br>
-      <strong>Safe Places:</strong> ${r.safety_features?.safe_place_count ?? 0}<br><br>
-
-      ${r.explanation}<br>
-      <small>Routing source: ${r.source}</small>
-    </div>`;
-  $("startNavigation").disabled=false;
- }catch(e){$("routeCards").textContent=e.message;toast(e.message)}
-}
-
-async function loadRouteSafetyPlaces() {
-    if (!currentRoute?.points?.length) {
+async function calculateRoute(priority = "balanced") {
+    if (!currentPos) {
+        toast("Please select Use My Location before calculating a route.");
         return;
     }
 
-    const policeLayer = window.dyutaPoliceLayer;
-    const havenLayer = window.dyutaSafeHavenLayer;
+    if (!currentDest) {
+        return toast("Search, tap the map, or select a saved place.");
+    }
 
-    if (!policeLayer || !havenLayer) return;
-
-    policeLayer.clearLayers();
-    havenLayer.clearLayers();
-
-    const routePoints = currentRoute.points.map(p =>
-        Array.isArray(p)
-            ? { lat: Number(p[0]), lng: Number(p[1]) }
-            : { lat: Number(p.lat), lng: Number(p.lng) }
-    ).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-
-    if (!routePoints.length) return;
-
-    const lats = routePoints.map(p => p.lat);
-    const lngs = routePoints.map(p => p.lng);
-
-    // Search within roughly 1 km of the route bounds.
-    const south = Math.min(...lats) - 0.01;
-    const north = Math.max(...lats) + 0.01;
-    const west = Math.min(...lngs) - 0.01;
-    const east = Math.max(...lngs) + 0.01;
-    const bbox = `${south},${west},${north},${east}`;
-
-   
-const query = `
-  [out:json][timeout:25];
-  (
-    node["amenity"~"^(police|pharmacy|hospital|clinic|school|college|university|bus_station)$"](${bbox});
-    way["amenity"~"^(police|pharmacy|hospital|clinic|school|college|university|bus_station)$"](${bbox});
-
-    node["shop"~"^(convenience|supermarket)$"](${bbox});
-    way["shop"~"^(convenience|supermarket)$"](${bbox});
-    
-node["shop"="chemist"](${bbox});
-way["shop"="chemist"](${bbox});
-
-    node["man_made"="surveillance"](${bbox});
-way["man_made"="surveillance"](${bbox});
-
-    node["public_transport"="station"](${bbox});
-
-    node["junction"="roundabout"]["name"](${bbox});
-    way["junction"="roundabout"]["name"](${bbox});
-    way["highway"~"^(primary|secondary|trunk)$"]["name"](${bbox});
-  );
-  out center tags;
-`;
-
+    $("routeCards").innerHTML = "Calculating actual route alternatives...";
 
     try {
-        toast("Finding police and support locations along your route...");
+        const response = await api("/api/navigation/route", {
+            method: "POST",
+            body: JSON.stringify({
+                origin_lat: currentPos.lat,
+                origin_lng: currentPos.lng,
+                destination_lat: currentDest.lat,
+                destination_lng: currentDest.lng,
+                mode: currentMode
+            })
+        });
 
-        const response = await fetch(
-            "https://overpass-api.de/api/interpreter",
-            {
-                method: "POST",
-                headers: {
-                    "Content-Type":
-                        "application/x-www-form-urlencoded;charset=UTF-8"
-                },
-                body: "data=" + encodeURIComponent(query)
-            }
+        // Use actual routes returned by the backend.
+        // Never manufacture alternative routes in the frontend.
+        const routes = Array.isArray(response.alternatives) &&
+                       response.alternatives.length
+            ? response.alternatives
+            : [response];
+
+        // Find the fastest and safest actual routes.
+        const fastestIndex = routes.reduce(
+            (best, route, index) =>
+                Number(route.duration_min) <
+                Number(routes[best].duration_min)
+                    ? index
+                    : best,
+            0
         );
 
-        if (!response.ok) {
-            throw new Error("OpenStreetMap search is temporarily unavailable.");
+        const safestIndex = routes.reduce(
+            (best, route, index) =>
+                Number(route.safety_score) >
+                Number(routes[best].safety_score)
+                    ? index
+                    : best,
+            0
+        );
+
+        // Select the route based on the requested priority.
+        const durationOrder = routes
+            .map((route, index) => ({ route, index }))
+            .sort((a, b) =>
+                Number(a.route.duration_min) -
+                Number(b.route.duration_min)
+            );
+
+        const balancedIndex =
+            durationOrder[Math.floor((durationOrder.length - 1) / 2)].index;
+
+        let selectedIndex = balancedIndex;
+
+        if (priority === "fastest") {
+            selectedIndex = fastestIndex;
+        } else if (priority === "safest") {
+            selectedIndex = safestIndex;
         }
 
-        const result = await response.json();
-        const seen = new Set();
-        const policePlaces = [];
-        const supportPlaces = [];
-
-        function escapeHTML(value) {
-            return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        // Escape text returned by the backend before displaying it.
+        function safeText(value) {
+            return String(value ?? "").replace(/[&<>"']/g, char => ({
                 "&": "&amp;",
                 "<": "&lt;",
                 ">": "&gt;",
                 '"': "&quot;",
                 "'": "&#39;"
-            })[ch]);
+            })[char]);
         }
 
-        for (const item of result.elements || []) {
-            const tags = item.tags || {};
-
-            const lat = Number(item.lat ?? item.center?.lat);
-            const lng = Number(item.lon ?? item.center?.lon);
-
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-
-            // Keep only landmarks within 500 m of the selected route.
-            const distance = distanceFromPointToRoute(lat, lng);
-            if (distance > 500) continue;
-
-            const key = `${item.type}-${item.id}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-
-            const amenity = tags.amenity || "";
-            const shop = tags.shop || "";
-            const name = tags.name || tags.operator ||
-                ({
-                    police: "Police location",
-                    pharmacy: "Pharmacy",
-                    hospital: "Hospital",
-                    clinic: "Clinic",
-                    school: "School",
-                    college: "College",
-                    university: "University",
-                    bus_station: "Bus station",
-                    convenience: "Convenience store",
-                    supermarket: "Supermarket"
-                }[amenity || shop] || "Public transport station");
-
-           
-const isPolice = amenity === "police";
-const isSchool = ["school", "college", "university"].includes(amenity);
-const isPharmacy =
-    amenity === "pharmacy" || shop === "chemist";
-
-const isMedical =
-    isPharmacy || ["hospital", "clinic"].includes(amenity);
-const isRoundabout = tags.junction === "roundabout";
-const isMainRoad = ["primary", "secondary", "trunk"].includes(tags.highway);
-
-const demoHour = Number($("dyutaDemoTime")?.value ?? 18);
-const isSchoolTime = demoHour >= 10 && demoHour < 17;
-
-// Project demonstration assumptions.
-// These are not live-verified opening hours or police presence.
-let demoHours = tags.opening_hours || "Hours not listed";
-let safetyScore = 55;
-let safetyLabel = "General public location";
-
-if (isPolice) {
-    safetyScore = 95;
-    safetyLabel = "Police support nearby";
-    demoHours = tags.opening_hours || "Hours not verified";
-} else if (/apollo/i.test(name) && isMedical) {
-    safetyScore = 92;
-    safetyLabel = "Demo 24×7 medical support";
-    demoHours = "24×7 (demo assumption)";
-} else if (isMedical) {
-    safetyScore = 85;
-    safetyLabel = "Medical support";
-} else if (isSchool) {
-    safetyScore = isSchoolTime ? 78 : 35;
-    safetyLabel = isSchoolTime
-        ? "Demo active-hours zone"
-        : "School-hours zone — outside demo hours";
-    demoHours = "10:00 AM–5:00 PM (demo assumption)";
-} else if (amenity === "bus_station" ||
-           tags.public_transport === "station") {
-    safetyScore = 72;
-    safetyLabel = "Public transport activity";
-} else if (isRoundabout || isMainRoad) {
-    safetyScore = 68;
-    safetyLabel = "Main-road / public-activity indicator";
-} else if (shop === "convenience" || shop === "supermarket") {
-    safetyScore = 70;
-    safetyLabel = "Public activity / shop nearby";
-}
-
-if (demoHour >= 23 && !isPolice &&
-    !(/apollo/i.test(name) && isMedical)) {
-    safetyScore = Math.max(20, safetyScore - 15);
-}
-
-const place = {
-    lat,
-    lng,
-    name,
-    type: amenity || shop || tags.highway ||
-          tags.junction || tags.public_transport || "support location",
-    open: demoHours,
-    safetyScore,
-    safetyLabel,
-    distanceToRoute: Math.round(distance),
-    id: key
-};
-
-
-            if (isPolice) {
-                policePlaces.push(place);
-            } else {
-                supportPlaces.push(place);
+        // Give each real route its correct label.
+        function getRouteLabel(index) {
+            if (routes.length === 1) {
+                return "Available Route";
             }
 
-           
-const icon = isPolice ? "👮" :
-    isPharmacy ? "💊" :
-    ["hospital", "clinic"].includes(amenity) ? "🏥" :
-    ["school", "college", "university"].includes(amenity) ? "🎓" :
-    amenity === "bus_station" ||
-    tags.public_transport === "station" ? "🚌" :
-    isRoundabout ? "⭕" :
-    isMainRoad ? "🛣️" : "🏪";
+            if (index === fastestIndex && index === safestIndex) {
+                return "Fastest & Safest";
+            }
 
+            if (index === fastestIndex) {
+                return "Fastest Route";
+            }
 
-            const marker = L.marker([lat, lng], {
-                icon: L.divIcon({
-                    className: "dyuta-route-place-marker",
-                    html: `<div style="
-                        background:white;
-                        border:2px solid ${isPolice ? "#2563eb" : "#0284c7"};
-                        border-radius:50%;
-                        width:36px;height:36px;
-                        display:flex;align-items:center;
-                        justify-content:center;font-size:21px;
-                        box-shadow:0 2px 6px #0003">
-                        ${icon}
-                    </div>`,
-                    iconSize: [40, 40],
-                    iconAnchor: [20, 20]
-                })
+            if (index === safestIndex) {
+                return "Safest Route";
+            }
+
+            return `Alternative Route ${index + 1}`;
+        }
+
+        // Display the actual route alternatives.
+        $("routeCards").innerHTML =
+            routes.map((route, index) => `
+                <div class="routeCard"
+                     data-route-index="${index}"
+                     role="button"
+                     tabindex="0"
+                     style="cursor:pointer;">
+
+                    <strong>${getRouteLabel(index)}</strong><br>
+
+                    ${Number(route.distance_km).toFixed(2)} km
+                    • ${Number(route.duration_min)} min
+                    • Safety
+                    <b>${Number(route.safety_score)}/100</b>
+                </div>
+            `).join("") +
+
+            `<div class="metric" id="routeAssessment">
+                Select a route to view its safety assessment.
+            </div>`;
+
+        // Draw the selected route and update its assessment.
+        async function selectRoute(index) {
+            const route = routes[index];
+
+            if (!route || !Array.isArray(route.points) ||
+                route.points.length < 2) {
+                toast("This route does not contain valid map geometry.");
+                return;
+            }
+
+            selectedIndex = index;
+            currentRoute = route;
+
+            if (routeLine) {
+                map.removeLayer(routeLine);
+            }
+
+            routeLine = L.polyline(route.points, {
+                weight: 7,
+                opacity: 0.9,
+                color: index === safestIndex ? "#159567" : "#4255c8"
+            }).addTo(map);
+
+            map.fitBounds(routeLine.getBounds(), {
+                padding: [45, 45]
             });
 
-            marker.bindPopup(`
-                <b>${escapeHTML(icon + " " + name)}</b><br>
-                Type: ${escapeHTML(place.type)}<br>
-                Approx. distance from route: ${place.distanceToRoute} m<br>
-                Demo safety rating: <b>${place.safetyScore}/100</b><br>
-Category: ${escapeHTML(place.safetyLabel)}<br>
-                Listed opening hours: ${escapeHTML(place.open)}<br><br>
-                <small>OpenStreetMap listing. Opening status and
-                actual safety or police presence are not verified live.</small>
-            `);
+            // Highlight the selected route card.
+            document.querySelectorAll(".routeCard").forEach((card, i) => {
+                card.style.border =
+                    i === index
+                        ? "2px solid #c21870"
+                        : "1px solid #f3c6dc";
+            });
 
-            if (isPolice) {
-                marker.addTo(policeLayer);
-            } else {
-                // Visual highlight around the landmark only.
-                // This is NOT a guaranteed safe zone.
-                L.circle([lat, lng], {
-                    radius: 100,
-                    color: "#0284c7",
-                    weight: 1,
-                    dashArray: "4 5",
-                    fillColor: "#38bdf8",
-                    fillOpacity: 0.08
-                }).addTo(havenLayer);
+            const mlProb = route.ml_probabilities || {};
 
-                marker.addTo(havenLayer);
-            }
+            const mlPrediction =
+                route.ml_prediction === 0 ? "Low" :
+                route.ml_prediction === 1 ? "Moderate" :
+                route.ml_prediction === 2 ? "High" :
+                route.risk_level || "Unknown";
+
+            const features = route.safety_features || {};
+
+            $("routeAssessment").innerHTML = `
+                <strong>🛡️ GuardianMap Prototype Safety Assessment</strong><br><br>
+
+                <strong>Selected:</strong> ${getRouteLabel(index)}<br>
+                <strong>Model estimate:</strong>
+                ${Number(route.safety_score)}/100<br>
+
+                <strong>Risk Level:</strong>
+                ${safeText(route.risk_level || "Unknown")}<br>
+
+                <strong>ML Prediction:</strong>
+                ${safeText(mlPrediction)}<br><br>
+
+                <strong>ML Risk Probabilities</strong><br>
+
+                Low: ${((Number(mlProb.Low) || 0) * 100).toFixed(1)}%<br>
+
+                Moderate: ${((Number(mlProb.Moderate) || 0) * 100).toFixed(1)}%<br>
+
+                High: ${((Number(mlProb.High) || 0) * 100).toFixed(1)}%<br><br>
+
+                <strong>Nearby Safety Reports:</strong>
+                ${Number(route.nearby_report_count) || 0}<br>
+
+                <strong>Nearest Report:</strong>
+                ${
+                    features.nearest_report_distance_km != null
+                        ? (Number(features.nearest_report_distance_km) * 1000).toFixed(0) + " m"
+                        : "N/A"
+                }<br>
+
+                <strong>Safe Places:</strong>
+                ${Number(features.safe_place_count) || 0}<br><br>
+
+                ${safeText(route.explanation || "No explanation available.")}<br>
+
+                <small>Routing source:
+                ${safeText(route.source || "Not specified")}</small><br><br>
+
+                <small>
+                Safety scores are advisory estimates based on available
+                mapped data and reports. They do not guarantee personal safety.
+                </small>
+            `;
+
+            $("startNavigation").disabled = false;
         }
 
-        window.dyutaPoliceCheckpoints = policePlaces;
-        window.dyutaSafeHavens = supportPlaces;
-        
-const allPlaces = [...policePlaces, ...supportPlaces]
-    .sort((a, b) => a.distanceToRoute - b.distanceToRoute);
+        // Make the route cards selectable.
+        document.querySelectorAll(".routeCard").forEach(card => {
+            const choose = () => {
+                selectRoute(Number(card.dataset.routeIndex));
+            };
 
-const nearestPlaces = allPlaces.slice(0, 3);
+            card.addEventListener("click", choose);
 
-if (nearestPlaces.length) {
-    const summary = nearestPlaces.map(place =>
-        `${place.name}, approximately ${place.distanceToRoute} metres from your route`
-    ).join(". ");
-
-    // Voice guidance
-    if ("speechSynthesis" in window) {
-        speak("DYUTA route update. Nearby support locations. " + summary);
-    }
-
-    // Desktop/browser notifications
-    if ("Notification" in window &&
-        Notification.permission === "granted") {
-        new Notification("DYUTA route update", {
-            body: nearestPlaces.map(place =>
-                `${place.name} — ${place.distanceToRoute} m from route`
-            ).join("\n")
+            card.addEventListener("keydown", event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    choose();
+                }
+            });
         });
-    } else {
-        toast("Nearby support locations found. Enable browser notifications for alerts.");
-    }
-} else {
-    toast("No mapped support locations found near this route.");
-}
 
+        // Display the initially selected route.
+        await selectRoute(selectedIndex);
 
-        updateDyutaSafetyRadar();
-
-        toast(
-            `Route scan complete: ${policePlaces.length} police listings and ` +
-            `${supportPlaces.length} support locations found nearby.`
-        );
+        if (routes.length === 1) {
+            toast("Only one actual route was returned by the routing service.");
+        } else {
+            toast(`${routes.length} actual route options received.`);
+        }
 
     } catch (error) {
-        console.error("Route safety-place search failed:", error);
-        toast("Could not load nearby landmarks. Check your internet and retry.");
+        console.error("Route calculation failed:", error);
+        $("routeCards").textContent = error.message;
+        toast(error.message);
     }
 }
 
 
+// Nearby-place discovery is temporarily disabled in the browser.
+// The previous implementation sent a large Overpass query on route selection,
+// which made route display slow and cluttered the map. We will reintroduce
+// nearby-place analysis through a bounded, cached backend endpoint.
+async function loadRouteSafetyPlaces(quiet = false) {
+    window.dyutaPoliceCheckpoints = [];
+    window.dyutaSafeHavens = [];
+
+    if (!quiet) {
+        toast("Nearby-place analysis is being upgraded. Route calculation does not wait for it.");
+    }
+
+    return [];
+}
 function distanceFromPointToRoute(userLat, userLng) {
     const points = currentRoute?.points || [];
     if (!points.length) return Infinity;
@@ -935,72 +435,6 @@ function distanceFromPointToRoute(userLat, userLng) {
     return minimumDistance;
 }
 
-function checkOffRoute(){
-
-    if(!navigationActive){
-        return;
-    }
-
-    if(isRerouting){
-        return;
-    }
-
-    if(!currentPos){
-        return;
-    }
-
-    if(
-        !currentRoute ||
-        !currentRoute.points ||
-        currentRoute.points.length === 0
-    ){
-        return;
-    }
-
-
-    const distanceFromRoute =
-        distanceFromPointToRoute(
-            currentPos.lat,
-            currentPos.lng
-        );
-
-
-    console.log(
-        "Distance from route:",
-        Math.round(distanceFromRoute),
-        "meters"
-    );
-
-
-    if(
-        distanceFromRoute >
-        OFF_ROUTE_DISTANCE_METERS
-    ){
-
-        offRouteCount++;
-
-        console.log(
-            "Possible off-route reading:",
-            offRouteCount
-        );
-
-    }
-    else{
-
-        offRouteCount = 0;
-
-    }
-
-
-    if(
-        offRouteCount >=
-        OFF_ROUTE_CONFIRMATION_COUNT
-    ){
-
-        rerouteFromCurrentLocation();
-
-    }
-}
 // ==========================================
 // Haversine distance
 // ==========================================
@@ -4197,6 +3631,7 @@ initMap();restoreSession();
 // ==========================================
 
 const cctvLegend = document.getElementById("cctvLegend");
+if (cctvLegend) cctvLegend.style.display = "none";
 const cctvLegendToggle = document.getElementById("cctvLegendToggle");
 
 if (cctvLegend && cctvLegendToggle) {

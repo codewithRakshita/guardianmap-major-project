@@ -3915,3 +3915,152 @@ function enterDyuta() {
             <small>Not walking distance or a verified open facility.</small>
         `;
     }
+
+// ==========================================
+// SHAKE SOS - MOBILE PHONE MOVEMENT DETECTION
+// ==========================================
+
+let shakeSOSActive = false;
+let previousShake = null;
+let shakeCount = 0;
+let lastShakeTime = 0;
+let lastSOSActivation = 0;
+
+async function enableShakeSOS() {
+
+    const status = document.getElementById("sosHoldStatus");
+
+    if (!window.isSecureContext) {
+        status.textContent = "HTTPS is required for Shake SOS.";
+        return;
+    }
+
+    if (!("DeviceMotionEvent" in window)) {
+        status.textContent = "Your browser does not support motion detection.";
+        return;
+    }
+
+    try {
+
+        // Some browsers require permission through a button click.
+        if (typeof DeviceMotionEvent.requestPermission === "function") {
+
+            const permission =
+                await DeviceMotionEvent.requestPermission();
+
+            if (permission !== "granted") {
+                status.textContent =
+                    "Motion permission was not granted.";
+                return;
+            }
+        }
+
+        window.addEventListener(
+            "devicemotion",
+            handleShakeMotion,
+            true
+        );
+
+        shakeSOSActive = true;
+
+        status.textContent =
+            "✅ Shake SOS enabled. Shake your phone firmly to activate SOS.";
+
+        toast("Shake SOS enabled.");
+
+    } catch (error) {
+
+        console.error("Shake SOS permission error:", error);
+
+        status.textContent =
+            "Could not enable motion detection. Check browser permissions.";
+
+    }
+}
+
+
+function handleShakeMotion(event) {
+
+    if (!shakeSOSActive) return;
+
+    const acceleration = event.accelerationIncludingGravity;
+
+    if (!acceleration) return;
+
+    const x = acceleration.x || 0;
+    const y = acceleration.y || 0;
+    const z = acceleration.z || 0;
+
+    const now = Date.now();
+
+    if (!previousShake) {
+
+        previousShake = { x, y, z };
+
+        return;
+    }
+
+    const dx = x - previousShake.x;
+    const dy = y - previousShake.y;
+    const dz = z - previousShake.z;
+
+    previousShake = { x, y, z };
+
+    const movement = Math.sqrt(
+        dx * dx + dy * dy + dz * dz
+    );
+
+    // Detect firm phone movement.
+    if (movement > 12) {
+
+        if (now - lastShakeTime < 900) {
+            shakeCount++;
+        } else {
+            shakeCount = 1;
+        }
+
+        lastShakeTime = now;
+
+        // Require repeated movement to avoid accidental activation.
+        if (
+            shakeCount >= 2 &&
+            now - lastSOSActivation > 10000
+        ) {
+
+            shakeCount = 0;
+
+            lastSOSActivation = now;
+
+            activateShakeSOS();
+        }
+    }
+}
+
+
+function activateShakeSOS() {
+
+    const status = document.getElementById("sosHoldStatus");
+
+    if (status) {
+        status.textContent =
+            "🚨 SHAKE DETECTED — ACTIVATING SOS";
+    }
+
+    console.log("SHAKE SOS ACTIVATED");
+
+    activateVoiceEmergency(true);
+}
+
+
+// Test button: activates the existing emergency workflow.
+document.getElementById("simulateShakeButton")
+    ?.addEventListener("click", function () {
+
+        activateShakeSOS();
+
+    });
+
+
+// Enable button: requests motion permission and starts detection.
+document.getElementById("enableShakeSOS")
+    ?.addEventListener("click", enableShakeSOS);

@@ -11,3 +11,4 @@ email-validator==2.2.0
 joblib
 scikit-learn
 requests
+bcrypt==4.0.1
